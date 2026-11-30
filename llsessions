@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# llsessions - list every Claude Code session on this machine, newest first.
+#
+#   llsessions            list all sessions
+#   llsessions PATTERN    only rows matching PATTERN (case-insensitive regex,
+#                         matched against cwd, title and transcript path)
+#   llsessions -g PATTERN only sessions whose transcript *content* matches
+#
+# Columns: last modified, size, cwd the session started in, title (the /rename
+# name, else the first prompt), transcript path. Resume one with:
+#   cd <cwd> && claude --resume <session-id>     (id = transcript basename)
+set -euo pipefail
+
+root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+content_pat=""
+if [[ "${1:-}" == "-g" ]]; then
+  content_pat="${2:?usage: llsessions -g PATTERN}"
+  shift 2
+fi
+row_pat="${1:-}"
+
+# First real prompt (skips <system-reminder>/<command-...> blocks); stops at the first hit.
+read -r -d '' JQ <<'EOF_JQ' || true
+first(inputs | fromjson?
+  | select(.type == "user" and (.isSidechain | not))
+  | .message.content
+  | if type == "string" then [.] else map(select(.type == "text").text) end
+  | map(select(startswith("<") | not)) | .[0] // empty)
+| gsub("\\s+"; " ") | .[0:60]
+EOF_JQ
+
+shopt -s nullglob
+{
+  for f in "$root"/*/*.jsonl; do
+    if [[ -n "$content_pat" ]] && ! grep -qaiE -- "$content_pat" "$f"; then
+      continue
+    fi
+    # grep rather than a full jq parse: transcripts run to 100MB+.
+    cwd=$(grep -a -m1 -oE '"cwd":"[^"]+"' "$f" | cut -d'"' -f4 || true)
+    cwd="${cwd:-?}"; cwd="${cwd/#$HOME/\~}"
+    (( ${#cwd} > 50 )) && cwd="...${cwd: -47}"
+    title=$(grep -aE '^\{"type":"custom-title"' "$f" | tail -1 | jq -r '.customTitle' 2>/dev/null || true)
+    [[ -n "$title" ]] || title=$(jq -Rrn "$JQ" "$f" 2>/dev/null || true)
+    printf '%s\t%s\t%s\t%s\t%s\n' \
+      "$(date -r "$f" '+%F %H:%M')" \
+      "$(du -h --apparent-size "$f" | cut -f1)" \
+      "$cwd" "${title:--}" \
+      "${f/#$HOME/\~}"
+  done
+} | sort -r \
+  | { if [[ -n "$row_pat" ]]; then grep -iE -- "$row_pat" || true; else cat; fi; } \
+  | column -t -s $'\t' -N MODIFIED,SIZE,CWD,TITLE,TRANSCRIPT
