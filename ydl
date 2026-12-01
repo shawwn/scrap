@@ -1,2 +1,2 @@
 #!/bin/bash
-pbpaste | xargs youtube-dl
+ctrlv | xargs yt-dlp
