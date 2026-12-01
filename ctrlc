@@ -1,3 +1,16 @@
 #!/bin/sh
-pbcopy $*
-
+# Copy stdin to the system clipboard.
+if command -v pbcopy >/dev/null 2>&1; then
+  exec pbcopy "$@"
+elif [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then
+  exec wl-copy "$@"
+elif command -v xclip >/dev/null 2>&1; then
+  # xclip lingers in the background to serve the selection; don't let it hold
+  # our stdout/stderr open, or callers capturing our output would hang
+  xclip -i -selection clipboard "$@" >/dev/null 2>&1 || { echo "ctrlc: xclip failed (DISPLAY=$DISPLAY)" >&2; exit 1; }
+elif command -v xsel >/dev/null 2>&1; then
+  xsel --input --clipboard "$@" >/dev/null 2>&1 || { echo "ctrlc: xsel failed (DISPLAY=$DISPLAY)" >&2; exit 1; }
+else
+  echo "ctrlc: no clipboard tool found (install xclip, xsel, or wl-clipboard)" >&2
+  exit 1
+fi
