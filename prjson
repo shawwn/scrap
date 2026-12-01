@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 #==============================================================================
 # Functionality
@@ -7,7 +7,7 @@ import pdb
 import sys
 import os
 import re
-import scrap
+import json
 
 # utility funcs, classes, etc go here.
 
@@ -29,9 +29,17 @@ import argparse
 
 parser = argparse.ArgumentParser(formatter_class=argparse.RawTextHelpFormatter, 
     description="""
-TODO
+Pretty-print JSON from files or stdin. A top-level list prints one pretty
+object per element.
+
+  prjson file.json
+  curl ... | prjson
 """)
      
+parser.add_argument('-i', '--indent',
+    type=int, default=4,
+    help="spaces per indent level (default 4)" )
+
 parser.add_argument('-v', '--verbose',
     action="store_true",
     help="verbose output" )
@@ -42,21 +50,32 @@ args = None
 # Main
 #==============================================================================
 
-def run():
-    if args.verbose:
-        print args
+def read_inputs():
     if len(args.args) <= 0 and not has_stdin():
         # if there were no args and there was no input, prompt user.
-        print 'Enter input (press Ctrl-D when done):'
-    if len(args.args) <= 0 or has_stdin():
-        indata = sys.stdin.read()
-    import json
-    js = json.loads(indata)
-    if isinstance(js, list):
-        input = '\n'.join([json.dumps(x) for x in js])
-    else:
-        input = indata
-    print scrap.system('js-beautify', ['-'], stdin=input)
+        print('Enter input (press Ctrl-D when done):', file=sys.stderr)
+    if len(args.args) <= 0:
+        yield sys.stdin.read()
+    for path in args.args:
+        if path == '-':
+            yield sys.stdin.read()
+        else:
+            with open(path) as f:
+                yield f.read()
+
+def pretty(value):
+    return json.dumps(value, indent=args.indent, ensure_ascii=False)
+
+def run():
+    if args.verbose:
+        print(args)
+    for indata in read_inputs():
+        js = json.loads(indata)
+        if isinstance(js, list):
+            for x in js:
+                print(pretty(x))
+        else:
+            print(pretty(js))
 
 def main():
     global args
