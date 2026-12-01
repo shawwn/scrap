@@ -1,3 +1,16 @@
 #!/bin/sh
-[ -t 0 ] && pbpaste "$@" || cat
-
+# Print the system clipboard; if stdin is piped, pass it through instead.
+if [ ! -t 0 ]; then
+  exec cat
+elif command -v pbpaste >/dev/null 2>&1; then
+  exec pbpaste "$@"
+elif [ -n "$WAYLAND_DISPLAY" ] && command -v wl-paste >/dev/null 2>&1; then
+  exec wl-paste --no-newline "$@"
+elif command -v xclip >/dev/null 2>&1; then
+  exec xclip -o -selection clipboard "$@"
+elif command -v xsel >/dev/null 2>&1; then
+  exec xsel --output --clipboard "$@"
+else
+  echo "ctrlv: no clipboard tool found (install xclip, xsel, or wl-clipboard)" >&2
+  exit 1
+fi
